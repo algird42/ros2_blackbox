@@ -34,7 +34,68 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## Archive management and rotation in 0.6.0
+## YAML settings and robot profiles in 0.7.0
+
+Use a built-in profile as a starting point. Check topic names, message types,
+rates and QoS against your robot before deployment. Profiles do not enable
+archive rotation. The robot profiles include /rosout ERROR and FATAL triggers.
+
+| Profile | Topics | Silence trigger |
+| --- | --- | --- |
+| `mobile` | /scan (LaserScan), /odom (Odometry) | 1.5 s and 1 s |
+| `arm` | /joint_states (JointState) | 0.5 s |
+| `drone` | /imu/data (Imu), /fix (NavSatFix) | 0.5 s on /imu/data |
+| `demo` | /demo (String) | 2 s |
+
+List profiles, export one, or validate the effective configuration offline:
+
+```bash
+ros2 blackbox profiles
+ros2 blackbox profiles mobile > mobile.yaml
+ros2 blackbox start --config mobile.yaml --after 5 --print-config
+ros2 blackbox start --profile demo
+```
+
+The last command starts recording. Use the quick-start publisher in another
+terminal to exercise the silence trigger. For a custom robot, save the
+following as `robot.yaml` and adjust the settings:
+
+```yaml
+profile: mobile
+before: 45
+after: 10
+queue_mib: 96
+timeout:
+  /scan: 2.0
+  /odom: 1.5
+cpu: 95
+ram: 90
+netdoctor: false
+output: ~/.ros/blackbox
+```
+
+```bash
+ros2 blackbox start --config robot.yaml --print-config
+ros2 blackbox start --config robot.yaml --after 5 --no-rotation
+```
+
+- Precedence from lowest to highest is built-in defaults, one base profile,
+  YAML overrides, explicit CLI options. `--profile` selects the base instead
+  of the YAML `profile` field. Standalone files can omit `profile` and set
+  `topics` to a mapping such as `{"/demo": "std_msgs/msg/String"}`.
+- Each layer replaces entire `topics` and `timeout` mappings when supplied.
+  When changing topics, also update inherited timeouts or clear them with
+  `timeout: {}`. Optional triggers like `rosout` can be reset with `null`.
+- YAML keys use underscores for CLI hyphens, e.g. `queue_mib`, `keep_last`,
+  `max_mib` and `max_days`. Archive limits enable permanent deletion.
+  Review files before starting. `--no-rotation` disables all archive limits.
+  Use `--no-reliable` and `--no-netdoctor` to override enabled flags.
+- `--print-config` validates and prints reusable YAML without creating a
+  recorder or writing bags. Source message packages first. Unknown settings,
+  duplicate YAML keys, missing message types and invalid limits are rejected.
+  Relative output paths use the recorder's working directory.
+
+## Archive management and rotation
 
 Automatic deletion is **off by default**. Preview a policy before enabling it.
 Archive commands work offline. Use `--root PATH` after the operation name for

@@ -1,0 +1,8 @@
+topics:
+  /imu/data: sensor_msgs/msg/Imu
+  /fix: sensor_msgs/msg/NavSatFix
+timeout:
+  /imu/data: 0.5
+rosout: ERROR
+before: 30
+after: 10

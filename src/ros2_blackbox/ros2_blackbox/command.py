@@ -1,13 +1,14 @@
-from argparse import ArgumentTypeError
+from argparse import ArgumentTypeError, BooleanOptionalAction
 from math import isfinite
 from pathlib import Path
 
 import rclpy
+import yaml
 from rclpy.node import Node
 from ros2cli.command import CommandExtension
 from std_srvs.srv import Trigger
 
-from . import archive
+from . import archive, config
 from .recorder import Recorder
 
 
@@ -34,23 +35,31 @@ class BlackBox(CommandExtension):
     def add_arguments(self, parser, cli_name):
         commands = parser.add_subparsers(dest='action', required=True)
         start = commands.add_parser('start')
-        start.add_argument('topics', nargs='+', metavar='/topic:pkg/msg/Type')
-        start.add_argument('--before', type=int, default=60)
-        start.add_argument('--after', type=int, default=15)
-        start.add_argument('--mib', type=int, default=128)
+        profiles = commands.add_parser('profiles', help='List or export robot profiles')
+        profiles.add_argument('name', choices=config.NAMES, nargs='?')
+        start.add_argument('--profile', choices=config.NAMES)
+        start.add_argument('--config', type=Path, help='YAML recorder settings')
+        start.add_argument('--print-config', action='store_true',
+                           help='Validate and print effective YAML without recording')
+        start.add_argument('topics', nargs='*', metavar='/topic:pkg/msg/Type')
+        start.add_argument('--before', type=int)
+        start.add_argument('--after', type=int)
+        start.add_argument('--mib', type=int)
         for metric in ('cpu', 'ram', 'disk'):
             start.add_argument('--' + metric, type=percentage, metavar='PERCENT',
                                help=f'Trigger when {metric.upper()} usage reaches this percentage')
-        start.add_argument('--netdoctor', action='store_true',
+        start.add_argument('--netdoctor', action=BooleanOptionalAction,
                            help='Include a local Network Doctor snapshot at each trigger')
-        start.add_argument('--reliable', action='store_true', help='Require reliable publishers')
-        start.add_argument('--queue-mib', type=int, default=64, help='Pending live payload budget')
-        start.add_argument('--timeout', action='append', default=[], type=timeout_spec,
+        start.add_argument('--reliable', action=BooleanOptionalAction, help='Require reliable publishers')
+        start.add_argument('--queue-mib', type=int, help='Pending live payload budget')
+        start.add_argument('--timeout', action='append', type=timeout_spec,
                            metavar='/topic=SECONDS', help='Trigger on silence after first sample')
         start.add_argument('--rosout', choices=['ERROR', 'FATAL'], help='Minimum log severity')
         start.add_argument('--estop', metavar='/topic', help='Trigger on Bool rising edge')
-        start.add_argument('--cooldown', type=int, default=30, help='Seconds after capture')
-        start.add_argument('--output', type=Path, default=Path.home() / '.ros/blackbox')
+        start.add_argument('--cooldown', type=int, help='Seconds after capture')
+        start.add_argument('--output', type=Path)
+        start.add_argument('--no-rotation', action='store_true',
+                           help='Disable all archive limits, including YAML settings')
         archive.add_limits(start)
         archive.add_commands(commands)
         commands.add_parser('status')
@@ -62,6 +71,19 @@ class BlackBox(CommandExtension):
         report.add_argument('--output', type=Path)
 
     def main(self, *, parser, args):
+        if args.action == 'profiles':
+            if args.name:
+                print(yaml.safe_dump(config.profile(args.name), sort_keys=False), end='')
+            else:
+                print('\n'.join(config.NAMES))
+            return 0
+        if args.action == 'start':
+            try:
+                config.configure(args)
+            except (OSError, ValueError, RuntimeError, OverflowError) as exc:
+                parser.error(str(exc))
+            if args.print_config:
+                return 0
         if args.action in ('incidents', 'report', 'archive'):
             from .report import incidents, report
             try:
@@ -79,8 +101,6 @@ class BlackBox(CommandExtension):
         node = None
         try:
             if args.action == 'start':
-                if min(args.before, args.after, args.cooldown) < 0 or min(args.mib, args.queue_mib) < 1:
-                    parser.error('Use nonnegative durations and at least 1 MiB')
                 try:
                     node = Recorder(args)
                 except ValueError as exc:

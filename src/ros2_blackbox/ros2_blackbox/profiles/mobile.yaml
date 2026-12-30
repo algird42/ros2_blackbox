@@ -1,0 +1,9 @@
+topics:
+  /scan: sensor_msgs/msg/LaserScan
+  /odom: nav_msgs/msg/Odometry
+timeout:
+  /scan: 1.5
+  /odom: 1.0
+rosout: ERROR
+before: 60
+after: 15

@@ -1,0 +1,7 @@
+topics:
+  /joint_states: sensor_msgs/msg/JointState
+timeout:
+  /joint_states: 0.5
+rosout: ERROR
+before: 30
+after: 10
