@@ -1,6 +1,6 @@
 <package format="3">
   <name>ros2_blackbox</name>
-  <version>0.8.0</version>
+  <version>0.9.0</version>
   <description>Automatic and manual incident recorder for ROS 2.</description>
   <maintainer email="algird42@users.noreply.github.com">algird42</maintainer>
   <license>Apache-2.0</license>

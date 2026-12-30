@@ -1,0 +1,14 @@
+**
+!src/
+!src/ros2_blackbox/
+!src/ros2_blackbox/**
+!deploy/
+!deploy/entrypoint.bash
+!scripts/
+!scripts/test.bash
+**/__pycache__
+**/*.egg-info
+**/.pytest_cache
+**/*.mcap
+**/*.db3
+**/.env

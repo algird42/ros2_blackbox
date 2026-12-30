@@ -3,6 +3,12 @@
 Save recent ROS 2 messages and a short interval after a manual or automatic trigger to an
 MCAP bag. The recorder stays armed for the next incident.
 
+## Deployment in 0.9.0
+
+[Docker, user systemd service and CI/CD](deploy/README.md) covers the
+Jazzy image, persistent storage, service configuration and tagged releases.
+[GitHub Actions runs](https://github.com/algird42/ros2_blackbox/actions/workflows/jazzy.yml)
+
 ## Quick start
 
 Use Ubuntu 24.04 with ROS 2 Jazzy, colcon, rosdep and system Python.
@@ -34,7 +40,7 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## Incident analysis and replay in 0.8.0
+## Incident analysis and replay
 
 Use a completed incident directory from `ros2 blackbox incidents`. Replace the
 example path below. Pin important recordings before reviewing them if archive

@@ -1,0 +1,19 @@
+[Unit]
+Description=ROS 2 Black Box incident recorder
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+EnvironmentFile=%h/.config/ros2-blackbox/service.env
+ExecStart=/usr/bin/bash "%h/.local/lib/ros2-blackbox/start.bash" "%h/.config/ros2-blackbox/robot.yaml"
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=90
+SuccessExitStatus=130
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=default.target
