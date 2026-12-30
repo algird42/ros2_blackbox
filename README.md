@@ -34,7 +34,58 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## YAML settings and robot profiles in 0.7.0
+## Incident analysis and replay in 0.8.0
+
+Use a completed incident directory from `ros2 blackbox incidents`. Replace the
+example path below. Pin important recordings before reviewing them if archive
+rotation is enabled.
+
+```bash
+bag=~/.ros/blackbox/incident_1798649982918730436
+ros2 blackbox analyze "$bag"
+ros2 blackbox analyze "$bag" --json > analysis.json
+ros2 blackbox report "$bag" --output timing.html
+```
+
+Analysis runs offline in one pass. Each topic shows counts before and at or
+after the trigger, first and last receive times, mean frequency and the largest
+gap between consecutive messages. Times are seconds relative to the trigger.
+Mean frequency is (count − 1) divided by the span from first to last message.
+Undefined measurements appear as n/a or JSON null. The gap excludes silence
+outside the recorded samples and by itself cannot establish packet loss.
+
+The summary flags metadata count mismatches and live queue drops. It counts
+all recorded WARN, ERROR and FATAL events and includes up to 200 log entries
+in the timeline. Review log text before sharing. The HTML report includes the
+same per-topic timing table alongside resource and network diagnostics.
+
+### Replay on a test ROS graph
+
+Use a test domain with no robot controllers. Start subscribers first and source
+any custom message packages. Recorded topics are remapped under
+`/blackbox/replay`, so a recorded `/demo` becomes `/blackbox/replay/demo`.
+Playback uses the current ROS domain and can reach subscribers on that graph.
+Preview the rosbag2 command without publishing:
+
+```bash
+ros2 blackbox replay "$bag" --dry-run
+ros2 blackbox replay "$bag" --topic /demo --rate 0.5 --from -2 --duration 1
+```
+
+The second example needs a bag containing /demo. It plays one second of
+recorded time starting two seconds before the trigger at half speed.
+
+- Omit `--from` to start at the first message. Use `--from 0` to start at
+  the trigger. Windows are clipped to the recorded span. An empty window
+  for a selected topic can produce no messages.
+- Repeat `--topic` to filter. By default all topics with messages are replayed.
+  Use `--loop` to repeat until Ctrl+C. No simulated clock is generated.
+- The default `--delay 3` gives DDS time to discover subscribers. Increase
+  it for slow discovery. Delivery also depends on subscriber QoS.
+- Replay uses Jazzy's `ros2 bag play`. It does not recreate the original
+  robot, change the stored bag or start an incident recorder.
+
+## YAML settings and robot profiles
 
 Use a built-in profile as a starting point. Check topic names, message types,
 rates and QoS against your robot before deployment. Profiles do not enable

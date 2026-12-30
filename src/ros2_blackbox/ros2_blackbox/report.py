@@ -56,6 +56,9 @@ class Activity:
         self.width = SECOND // 10
         self.bins = {}
         self.totals = Counter()
+        self.before = Counter()
+        self.gaps = {}
+        self.logs = Counter()
         self.first = {}
         self.last = {}
         self.left = self.right = 0
@@ -73,6 +76,12 @@ class Activity:
         if topic not in self.bins:
             self.bins[topic] = Counter()
         self.bins[topic][offset // self.width] += 1
+        if offset < 0:
+            self.before[topic] += 1
+        if topic in self.last:
+            gap = offset - self.last[topic]
+            if gap >= 0 and gap > self.gaps.get(topic, (-1, 0))[0]:
+                self.gaps[topic] = (gap, self.last[topic])
         self.first[topic] = min(self.first.get(topic, offset), offset)
         self.last[topic] = max(self.last.get(topic, offset), offset)
         self.totals[topic] += 1
@@ -114,6 +123,7 @@ def analyze(path, info):
             if logs and topic == '/rosout':
                 log = deserialize_message(raw, Log)
                 if log.level >= Log.WARN:
+                    activity.logs[LEVELS.get(log.level, str(log.level))] += 1
                     if len(events) <= 200:
                         events.append((offset, LEVELS.get(log.level, str(log.level)),
                                        f'{log.name} · {log.msg}'))
@@ -233,6 +243,80 @@ def network_section(info):
             f'Interfaces up: {escape(active)}</section>' + findings)
 
 
+def topic_stats(activity):
+    stats = {}
+    for topic in sorted(activity.totals):
+        count = activity.totals[topic]
+        first, last = activity.first[topic], activity.last[topic]
+        gap = activity.gaps.get(topic)
+        stats[topic] = dict(
+            messages=count, before=activity.before[topic],
+            at_or_after=count - activity.before[topic],
+            first_s=first / SECOND, last_s=last / SECOND,
+            mean_hz=(count - 1) * SECOND / (last - first) if last > first else None,
+            max_gap_s=gap[0] / SECOND if gap else None,
+            gap_start_s=gap[1] / SECOND if gap else None)
+    return stats
+
+
+def timing(row):
+    if row['max_gap_s'] is None:
+        return 'n/a', 'n/a'
+    rate = f"{row['mean_hz']:.3f}" if row['mean_hz'] is not None else 'n/a'
+    gap = f"{row['max_gap_s']:.6f} s at {row['gap_start_s']:+.6f} s"
+    return rate, gap
+
+
+def summary(path, as_json):
+    info = metadata(path)
+    activity, events, skipped = analyze(path, info)
+    total = sum(activity.totals.values())
+    topics = topic_stats(activity)
+    warnings = []
+    if total != info['written']:
+        warnings.append(f"Count mismatch. Metadata lists {info['written']} messages.")
+    if info['queue_drops']:
+        warnings.append(f"Recorder dropped {info['queue_drops']} live messages.")
+    if not total:
+        warnings.append('No recorded messages.')
+    if as_json:
+        result = dict(reason=info['reason'], trigger_ns=info['trigger_ns'], messages=total,
+                      written=info['written'], queue_drops=info['queue_drops'], warnings=warnings,
+                      topics=topics, logs=activity.logs, omitted_logs=skipped,
+                      events=[dict(offset_s=t / SECOND, level=level, detail=text)
+                              for t, level, text in events])
+        print(json.dumps(result, indent=2))
+        return
+    print(f"{utc(info['trigger_ns'])}  {info['reason']!r}  {total} messages")
+    for warning in warnings:
+        print(f'WARNING  {warning}')
+    for name, row in topics.items():
+        rate, gap = timing(row)
+        print(f"{name}  {row['before']} before / {row['at_or_after']} at or after  "
+              f"{rate} Hz  max gap {gap}  range {row['first_s']:+.6f}..{row['last_s']:+.6f} s")
+    print('Log counts', dict(activity.logs))
+    for t, level, text in events:
+        if level not in ('FIRST', 'LAST', 'ONLY'):
+            print(f'{t/SECOND:+.6f} s  {level}  {text!r}')
+    if skipped:
+        print(f'{skipped} additional log events omitted')
+
+
+def timing_section(activity):
+    rows = []
+    for name, row in topic_stats(activity).items():
+        rate, gap = timing(row)
+        rows.append(f"<tr><td>{escape(name)}</td><td>{row['before']}</td>"
+                    f"<td>{row['at_or_after']}</td><td>{rate}</td><td>{gap}</td></tr>")
+    if not rows:
+        return ''
+    return ('<h2>Message timing</h2>Gaps use consecutive receive timestamps. '
+            'Times are relative to the trigger.<div style="overflow:auto"><table>'
+            '<thead><tr><th>Topic</th><th>Before</th><th>At or after</th>'
+            '<th>Mean Hz</th><th>Longest gap and start</th></tr></thead>'
+            '<tbody>' + ''.join(rows) + '</tbody></table></div>')
+
+
 def render(path):
     info = metadata(path)
     activity, events, skipped = analyze(path, info)
@@ -253,6 +337,7 @@ def render(path):
     <h1>{escape(info['reason'])}</h1>{utc(info['trigger_ns'])}
     <p>{total:,} messages · {len(activity.bins)} active topics ·
     <strong>{info['queue_drops']:,} live queue drops</strong></p>{warning}</header>
+    {timing_section(activity)}
     {resource_section(info)}
     {network_section(info)}
     <h2>Topic activity</h2>Messages per {activity.width/SECOND:g} s bin.

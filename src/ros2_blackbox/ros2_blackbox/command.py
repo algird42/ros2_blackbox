@@ -8,7 +8,7 @@ from rclpy.node import Node
 from ros2cli.command import CommandExtension
 from std_srvs.srv import Trigger
 
-from . import archive, config
+from . import archive, config, replay
 from .recorder import Recorder
 
 
@@ -62,6 +62,7 @@ class BlackBox(CommandExtension):
                            help='Disable all archive limits, including YAML settings')
         archive.add_limits(start)
         archive.add_commands(commands)
+        replay.add_commands(commands)
         commands.add_parser('status')
         commands.add_parser('trigger')
         listing = commands.add_parser('incidents', help='List completed incidents')
@@ -84,17 +85,21 @@ class BlackBox(CommandExtension):
                 parser.error(str(exc))
             if args.print_config:
                 return 0
-        if args.action in ('incidents', 'report', 'archive'):
-            from .report import incidents, report
+        if args.action in ('incidents', 'report', 'archive', 'replay', 'analyze'):
+            from .report import incidents, report, summary
             try:
-                if args.action == 'archive':
+                if args.action == 'replay':
+                    return replay.replay(args)
+                if args.action == 'analyze':
+                    summary(args.incident.expanduser(), args.json)
+                elif args.action == 'archive':
                     archive.run(args)
                 elif args.action == 'incidents':
                     incidents(args.root.expanduser())
                 else:
                     report(args.incident.expanduser(),
                            args.output.expanduser() if args.output else None)
-            except (ValueError, RuntimeError, OSError) as exc:
+            except (ValueError, RuntimeError, OSError, OverflowError) as exc:
                 return f'Black Box: {exc}'
             return 0
         rclpy.init(args=[])
