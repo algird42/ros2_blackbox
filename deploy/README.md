@@ -83,8 +83,10 @@ shell syntax, image build, package tests and an isolated DDS recording on
 pull requests, main pushes, version tags and manual runs. The container
 test generates its own demo data and removes the test container on exit.
 
-Only a pushed tag matching the package version (for example `v0.9.0`)
-can publish. The release job rebuilds and tests the image, then authenticates
+Only a tag matching the package version (for example `v0.9.0`) can publish.
+Push the tag to publish automatically. To retry an existing tag, run
+`gh workflow run jazzy.yml --ref main -f release_tag=v0.9.0`. Leaving the
+manual input blank runs verification only. The release job rebuilds and tests the image, then authenticates
 with the workflow token and pushes the versioned image to GHCR. The job
 requires GitHub Actions package write permission. No deployment to a robot
 or changes to package visibility are performed.
