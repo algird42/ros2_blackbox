@@ -34,7 +34,34 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## Automatic capture in 0.2.0
+## Offline reports in 0.3.0
+
+List finished recordings, then pass one incident directory to the report command.
+Both commands run without a ROS daemon or an active recorder. Source the workspace
+first. For example, replace the sample incident ID with one from the list.
+
+```bash
+ros2 blackbox incidents
+ros2 blackbox report ~/.ros/blackbox/incident_1798649982918730436
+```
+
+For a custom recording directory use `ros2 blackbox incidents --root /path/to/bags`.
+The report command prints the absolute path to a self-contained `report.html`
+inside the incident folder. Use `--output ./analysis.html` to choose a new file.
+Existing files are never overwritten.
+
+- Requires a completed Black Box bag with `incident.json` (version 0.2.0 or newer).
+- Each SVG chart counts messages on one topic. The shared time axis starts
+  with 100 ms bins and doubles the bin width until at most 120 bins remain.
+  Hover over a bar to read its start time and count. The red line marks zero.
+- FIRST, LAST and ONLY refer to samples in the bag. They do not prove that
+  a publisher started or stopped. The timeline includes the trigger and up
+  to 200 WARN, ERROR or FATAL messages from a recorded /rosout topic.
+- Check for a count mismatch between the MCAP and the recorder metadata.
+  A zero queue drop count does not rule out upstream losses.
+- Reports include logger names and message text. Review before sharing.
+
+## Automatic capture
 
 All rules are opt-in. For example, monitor a laser scanner, system logs
 and a Boolean emergency stop signal in one process:

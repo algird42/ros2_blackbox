@@ -1,0 +1,180 @@
+"""Offline analysis of completed Black Box recordings."""
+
+from collections import Counter
+from datetime import datetime, timezone
+from html import escape
+import json
+
+import rosbag2_py as bag
+from rcl_interfaces.msg import Log
+from rclpy.serialization import deserialize_message
+
+SECOND = 10**9
+LEVELS = {30: 'WARN', 40: 'ERROR', 50: 'FATAL'}
+
+
+def metadata(path):
+    info = json.loads((path / 'incident.json').read_text(encoding='utf-8'))
+    if (not isinstance(info, dict) or not isinstance(info.get('reason'), str)
+            or any(type(info.get(k)) is not int or info[k] < 0
+                   for k in ('trigger_ns', 'written', 'queue_drops'))
+            or info['trigger_ns'] >= 2**64):
+        raise ValueError(f'Invalid incident metadata in {path}')
+    return info
+
+
+def utc(ns):
+    return datetime.fromtimestamp(ns // SECOND, timezone.utc).strftime('%Y-%m-%d %H:%M:%S UTC')
+
+
+def incidents(root):
+    if not root.is_dir():
+        raise ValueError(f'No recording directory at {root}')
+    rows = []
+    for path in root.glob('incident_*'):
+        if not (path / 'incident.json').is_file():
+            continue
+        try:
+            info = metadata(path)
+        except (ValueError, OSError) as exc:
+            print(f'Skipping {path.name} ({exc})')
+            continue
+        rows.append((info['trigger_ns'], path, info))
+    for stamp, path, info in sorted(rows, reverse=True):
+        print(f"{utc(stamp)}  {path.name}  {info['written']} messages  "
+              f"{info['queue_drops']} drops  {info['reason']!r}")
+    if not rows:
+        print('No completed incidents')
+
+
+class Activity:
+    """Keep a common time grid across topics, doubling bin width as needed."""
+
+    def __init__(self):
+        self.width = SECOND // 10
+        self.bins = {}
+        self.totals = Counter()
+        self.first = {}
+        self.last = {}
+        self.left = self.right = 0
+
+    def add(self, topic, offset):
+        self.left = min(self.left, offset)
+        self.right = max(self.right, offset)
+        while self.right // self.width - self.left // self.width >= 120:
+            self.width *= 2
+            for key, counts in self.bins.items():
+                merged = Counter()
+                for index, count in counts.items():
+                    merged[index // 2] += count
+                self.bins[key] = merged
+        if topic not in self.bins:
+            self.bins[topic] = Counter()
+        self.bins[topic][offset // self.width] += 1
+        self.first[topic] = min(self.first.get(topic, offset), offset)
+        self.last[topic] = max(self.last.get(topic, offset), offset)
+        self.totals[topic] += 1
+
+    def chart(self, name):
+        lo, hi = self.left // self.width, self.right // self.width + 1
+        step = 900 / (hi - lo)
+        counts = self.bins[name]
+        peak = max(counts.values())
+        bars = []
+        for index, count in sorted(counts.items()):
+            height = 64 * count / peak
+            start = index * self.width / SECOND
+            bars.append(f'<rect x="{(index-lo)*step:.2f}" y="{66-height:.2f}" '
+                        f'width="{step*.91:.2f}" height="{height:.2f}">'
+                        f'<title>{start:+.1f} s · {count} messages</title></rect>')
+        return f"""
+        <section><b>{escape(name)}</b> · {self.totals[name]:,} messages · peak {peak:,} per bin
+        <svg viewBox="0 0 900 68" role="img" aria-label="Message counts per time bin">
+        {''.join(bars)}<path d="M{-lo*step:.2f} 0v68" stroke="#d14523" stroke-width="3"/>
+        </svg><footer><span>{lo*self.width/SECOND:+.1f} s</span>
+        <span>{hi*self.width/SECOND:+.1f} s</span></footer></section>"""
+
+
+def analyze(path, info):
+    reader = bag.SequentialReader()
+    reader.open(bag.StorageOptions(uri=str(path), storage_id='mcap'),
+                bag.ConverterOptions('', ''))
+    activity = Activity()
+    events = [(0, 'TRIGGER', info['reason'])]
+    skipped = 0
+    try:
+        logs = any(t.name == '/rosout' and t.type == 'rcl_interfaces/msg/Log'
+                   for t in reader.get_all_topics_and_types())
+        while reader.has_next():
+            topic, raw, stamp = reader.read_next()
+            offset = stamp - info['trigger_ns']
+            activity.add(topic, offset)
+            if logs and topic == '/rosout':
+                log = deserialize_message(raw, Log)
+                if log.level >= Log.WARN:
+                    if len(events) <= 200:
+                        events.append((offset, LEVELS.get(log.level, str(log.level)),
+                                       f'{log.name} · {log.msg}'))
+                    else:
+                        skipped += 1
+    finally:
+        reader.close()
+    for topic, count in activity.totals.items():
+        if count == 1:
+            events.append((activity.first[topic], 'ONLY', topic))
+        else:
+            events.append((activity.first[topic], 'FIRST', topic))
+            events.append((activity.last[topic], 'LAST', topic))
+    return activity, sorted(events, key=lambda e: e[0]), skipped
+
+
+STYLE = """
+body{margin:3rem auto;padding:0 5%;max-width:960px;background:#f2f5f7;color:#172f42;
+font:16px/1.55 system-ui;overflow-wrap:anywhere}
+header,section,table{background:white;border:1px solid #dce4e9;border-radius:12px}
+header,section{padding:1.3rem;margin:1rem 0}h1{margin:.25rem 0;line-height:1.2}
+h2{margin:2rem 0 .25rem}strong{color:#b2351c}small,b{color:#006960}
+svg{display:block;width:100%;fill:#008578;background:#f4f8fa;margin-top:1rem}
+footer{display:flex;justify-content:space-between;color:#476175}
+table{width:100%;border-spacing:0;text-align:left}td,th{padding:.65rem;border-bottom:1px solid #eee}
+td:first-child{white-space:nowrap;font:14px monospace}tr.trigger{background:#fff0e9}
+@media(max-width:550px){td,th{padding:.3rem}body{font-size:14px}}
+"""
+
+
+def render(path):
+    info = metadata(path)
+    activity, events, skipped = analyze(path, info)
+    total = sum(activity.totals.values())
+    warning = ''
+    if total != info['written']:
+        warning = f"<strong>Count mismatch. Metadata lists {info['written']} messages.</strong>"
+    charts = ''.join(activity.chart(name) for name in sorted(activity.bins))
+    rows = ''.join(
+        f'<tr class="{level.lower()}"><td>{offset/SECOND:+.6f}</td>'
+        f'<td>{level}</td><td>{escape(detail)}</td></tr>'
+        for offset, level, detail in events)
+    note = f'<p>{skipped} additional log events omitted.</p>' if skipped else ''
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Black Box · {escape(path.name)}</title><style>{STYLE}</style>
+    <header><small>ROS 2 BLACK BOX / {escape(path.name)}</small>
+    <h1>{escape(info['reason'])}</h1>{utc(info['trigger_ns'])}
+    <p>{total:,} messages · {len(activity.bins)} active topics ·
+    <strong>{info['queue_drops']:,} live queue drops</strong></p>{warning}</header>
+    <h2>Topic activity</h2>Messages per {activity.width/SECOND:g} s bin.
+    Each chart uses its own peak. <strong>Red marks the trigger.</strong>
+    {charts or '<p>No recorded messages.</p>'}
+    <h2>Event timeline</h2>Receive time relative to trigger · /rosout WARN and above
+    <table><thead><tr><th>Seconds</th><th>Event</th><th>Detail</th></tr></thead>
+    <tbody>{rows}</tbody></table>{note}</html>"""
+
+
+def report(path, output):
+    target = output or path / 'report.html'
+    if target.suffix.lower() != '.html':
+        raise ValueError('Choose an .html output file')
+    html = render(path)
+    with target.open('x', encoding='utf-8') as stream:
+        stream.write(html)
+    print(target.resolve())

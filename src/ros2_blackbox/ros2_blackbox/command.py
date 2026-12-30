@@ -40,8 +40,24 @@ class BlackBox(CommandExtension):
         start.add_argument('--output', type=Path, default=Path.home() / '.ros/blackbox')
         commands.add_parser('status')
         commands.add_parser('trigger')
+        listing = commands.add_parser('incidents', help='List completed incidents')
+        listing.add_argument('--root', type=Path, default=Path.home() / '.ros/blackbox')
+        report = commands.add_parser('report', help='Create a standalone HTML report')
+        report.add_argument('incident', type=Path)
+        report.add_argument('--output', type=Path)
 
     def main(self, *, parser, args):
+        if args.action in ('incidents', 'report'):
+            from .report import incidents, report
+            try:
+                if args.action == 'incidents':
+                    incidents(args.root.expanduser())
+                else:
+                    report(args.incident.expanduser(),
+                           args.output.expanduser() if args.output else None)
+            except (ValueError, RuntimeError, OSError) as exc:
+                return f'Black Box: {exc}'
+            return 0
         rclpy.init(args=[])
         node = None
         try:
