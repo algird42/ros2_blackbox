@@ -1,4 +1,5 @@
 from argparse import ArgumentTypeError, BooleanOptionalAction
+from importlib.metadata import version
 from math import isfinite
 from pathlib import Path
 
@@ -33,6 +34,7 @@ class BlackBox(CommandExtension):
     """Record ROS 2 incidents to MCAP."""
 
     def add_arguments(self, parser, cli_name):
+        parser.add_argument('--version', action='version', version=version('ros2_blackbox'))
         commands = parser.add_subparsers(dest='action', required=True)
         start = commands.add_parser('start')
         profiles = commands.add_parser('profiles', help='List or export robot profiles')

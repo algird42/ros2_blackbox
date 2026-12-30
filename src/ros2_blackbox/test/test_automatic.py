@@ -111,6 +111,7 @@ def test_slow_storage_and_backpressure(recorder, monkeypatch):
             calls.append('closed')
 
     monkeypatch.setattr(capture.bag, 'SequentialWriter', SlowWriter)
+    monkeypatch.setattr(capture, 'verify_recording', lambda path, count: None)
     node.queue_limit = 3
     node.receive('/demo', b'old')
     assert node.trigger(None, Trigger.Response()).success
@@ -144,3 +145,53 @@ def test_storage_failure_and_recovery(recorder):
     assert node.trigger(None, Trigger.Response()).success
     node.finish()
     assert 'Saved' in node.last
+
+
+def test_oversized_trigger_accounting(recorder):
+    node, clock = recorder
+    node.history.limit = 1
+    data = serialize_message(Log(level=Log.ERROR, name='motor', msg='test'))
+    for stamp, limit, expected in [(0, len(data), 1), (10, 1, 0)]:
+        clock[0] = stamp
+        node.queue_limit = limit
+        node.receive('/rosout', data)
+        path = node.writer.path
+        node.finish()
+        info = json.loads((path / 'incident.json').read_text())
+        assert info['written'] == expected
+        assert info['queue_drops'] == 1 - expected
+
+
+def test_unverified_capture_never_rotates(recorder, monkeypatch):
+    node, _ = recorder
+    node.policy = capture.archive.Policy(keep_last=1)
+    called = Event()
+    monkeypatch.setattr(capture.archive, 'rotate', lambda *a, **kw: called.set())
+    check = capture.verify_recording
+    monkeypatch.setattr(capture, 'verify_recording', lambda path, n: check(path, n+1))
+    node.receive('/demo', serialize_message(String(data='sample')))
+    node.trigger(None, Trigger.Response())
+    path = node.writer.path
+    node.finish()
+    assert 'MCAP count mismatch' in node.last
+    assert not (path / 'incident.json').exists()
+    assert not called.is_set()
+
+
+def test_truncated_file_is_not_finalized(recorder, monkeypatch):
+    node, _ = recorder
+    check = capture.verify_recording
+
+    def truncate(path, count):
+        file, = path.glob('*.mcap')
+        with file.open('r+b') as stream:
+            stream.truncate(file.stat().st_size - 1)
+        check(path, count)
+
+    monkeypatch.setattr(capture, 'verify_recording', truncate)
+    node.receive('/demo', serialize_message(String(data='sample')))
+    node.trigger(None, Trigger.Response())
+    path = node.writer.path
+    node.finish()
+    assert 'Incomplete MCAP' in node.last
+    assert not (path / 'incident.json').exists()

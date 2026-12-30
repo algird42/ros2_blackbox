@@ -1,0 +1,92 @@
+[
+  [
+    {
+      "hz": 1000,
+      "string_bytes": 1024,
+      "sent": 6000,
+      "elapsed_s": 5.999,
+      "received": 6000,
+      "trigger_count": 1,
+      "queue_drops": 0,
+      "peak_sampled_rss_mib": 86.1,
+      "ordered": true
+    },
+    {
+      "hz": 100,
+      "string_bytes": 262144,
+      "sent": 600,
+      "elapsed_s": 5.991,
+      "received": 600,
+      "trigger_count": 1,
+      "queue_drops": 0,
+      "peak_sampled_rss_mib": 210.6,
+      "ordered": true
+    },
+    {
+      "cycles": 50,
+      "written": 25000,
+      "retained": 5,
+      "elapsed_s": 0.363
+    }
+  ],
+  [
+    {
+      "hz": 1000,
+      "string_bytes": 1024,
+      "sent": 6000,
+      "elapsed_s": 5.999,
+      "received": 6000,
+      "trigger_count": 1,
+      "queue_drops": 0,
+      "peak_sampled_rss_mib": 86.2,
+      "ordered": true
+    },
+    {
+      "hz": 100,
+      "string_bytes": 262144,
+      "sent": 600,
+      "elapsed_s": 5.991,
+      "received": 600,
+      "trigger_count": 1,
+      "queue_drops": 0,
+      "peak_sampled_rss_mib": 210.6,
+      "ordered": true
+    },
+    {
+      "cycles": 50,
+      "written": 25000,
+      "retained": 5,
+      "elapsed_s": 0.393
+    }
+  ],
+  [
+    {
+      "hz": 1000,
+      "string_bytes": 1024,
+      "sent": 6000,
+      "elapsed_s": 5.999,
+      "received": 6000,
+      "trigger_count": 1,
+      "queue_drops": 0,
+      "peak_sampled_rss_mib": 86.3,
+      "ordered": true
+    },
+    {
+      "hz": 100,
+      "string_bytes": 262144,
+      "sent": 600,
+      "elapsed_s": 5.991,
+      "received": 600,
+      "trigger_count": 1,
+      "queue_drops": 0,
+      "peak_sampled_rss_mib": 210.7,
+      "ordered": true
+    },
+    {
+      "cycles": 50,
+      "written": 25000,
+      "retained": 5,
+      "elapsed_s": 0.358
+    }
+  ]
+]

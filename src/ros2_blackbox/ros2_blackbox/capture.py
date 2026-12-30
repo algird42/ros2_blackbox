@@ -9,6 +9,26 @@ import rosbag2_py as bag
 from . import archive, netdoctor
 
 
+def verify_recording(path, written):
+    """Check the closed MCAP independently of the writer's in-memory counters."""
+    if not (path / 'metadata.yaml').stat().st_size:
+        raise ValueError('Missing rosbag metadata')
+    filename = path / (path.name + '_0.mcap')
+    magic = b'\x89MCAP0\r\n'
+    with filename.open('rb') as stream:
+        if stream.read(8) != magic or stream.seek(-8, 2) < 8 or stream.read(8) != magic:
+            raise ValueError('Incomplete MCAP')
+    reader = bag.SequentialReader()
+    reader.open(bag.StorageOptions(uri=str(filename), storage_id='mcap'),
+                bag.ConverterOptions('', ''))
+    try:
+        actual = reader.get_metadata().message_count
+        if actual != written:
+            raise ValueError(f'MCAP count mismatch: expected {written}, found {actual}')
+    finally:
+        reader.close()
+
+
 class Capture:
     def __init__(self, path, types, snapshot, limit, reason, stamp, diagnostics=False, policy=None):
         self.path = path
@@ -80,6 +100,7 @@ class Capture:
                         self.pending -= len(item[1])
             finally:
                 writer.close()
+            verify_recording(self.path, self.written)
             metadata = dict(reason=self.reason, trigger_ns=self.stamp,
                             written=self.written, queue_drops=self.dropped)
             if self.resources is not None:

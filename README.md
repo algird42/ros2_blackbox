@@ -3,7 +3,16 @@
 Save recent ROS 2 messages and a short interval after a manual or automatic trigger to an
 MCAP bag. The recorder stays armed for the next incident.
 
-## Deployment in 0.9.0
+## Stable release 1.0.0
+
+[Release notes](CHANGELOG.md) · [Audit and load tests](docs/release-audit.md)
+
+```bash
+ros2 blackbox --version
+docker pull ghcr.io/algird42/ros2_blackbox:v1.0.0
+```
+
+## Deployment
 
 [Docker, user systemd service and CI/CD](deploy/README.md) covers the
 Jazzy image, persistent storage, service configuration and tagged releases.

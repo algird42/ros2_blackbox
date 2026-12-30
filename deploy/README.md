@@ -6,10 +6,10 @@ Build from the repository root or pull the tagged release after the publish
 job succeeds. Private GHCR packages require a Docker login with read access.
 
 ```bash
-docker build --network none -t ros2-blackbox:0.9.0 .
-bash scripts/smoke-docker.bash ros2-blackbox:0.9.0
+docker build --network none -t ros2-blackbox:1.0.0 .
+bash scripts/smoke-docker.bash ros2-blackbox:1.0.0
 # Alternatively
-docker pull ghcr.io/algird42/ros2_blackbox:v0.9.0
+docker pull ghcr.io/algird42/ros2_blackbox:v1.0.0
 ```
 
 The image runs as UID/GID 1000 and defaults to the demo profile. Mount storage
@@ -23,7 +23,7 @@ mkdir -p "$HOME/blackbox-data"
 docker run --name blackbox --network host --ipc host \
   --user "$(id -u):$(id -g)" -e HOME=/tmp -e ROS_DOMAIN_ID=42 \
   --stop-timeout 90 -v "$HOME/blackbox-data:/data" \
-  ros2-blackbox:0.9.0 start --profile mobile --output /data
+  ros2-blackbox:1.0.0 start --profile mobile --output /data
 ```
 
 From a second terminal:
@@ -83,9 +83,9 @@ shell syntax, image build, package tests and an isolated DDS recording on
 pull requests, main pushes, version tags and manual runs. The container
 test generates its own demo data and removes the test container on exit.
 
-Only a tag matching the package version (for example `v0.9.0`) can publish.
+Only a tag matching the package version (for example `v1.0.0`) can publish.
 Push the tag to publish automatically. To retry an existing tag, run
-`gh workflow run jazzy.yml --ref main -f release_tag=v0.9.0`. Leaving the
+`gh workflow run jazzy.yml --ref main -f release_tag=v1.0.0`. Leaving the
 manual input blank runs verification only. The release job rebuilds and tests the image, then authenticates
 with the workflow token and pushes the versioned image to GHCR. The job
 requires GitHub Actions package write permission. No deployment to a robot

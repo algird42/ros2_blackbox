@@ -2,6 +2,7 @@
 !src/
 !src/ros2_blackbox/
 !src/ros2_blackbox/**
+!LICENSE
 !deploy/
 !deploy/entrypoint.bash
 !scripts/

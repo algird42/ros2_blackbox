@@ -69,8 +69,10 @@ class Recorder(Node):
         now, stamp = monotonic(), time_ns()
         if name in self.timeouts:
             self.seen[name] = now
-        if not self.history.add(now, name, data, stamp):
+        buffered = self.history.add(now, name, data, stamp)
+        if not buffered:
             self.get_logger().warning('Message exceeds history budget', throttle_duration_sec=5)
+        previous = self.writer
         if self.writer and not self.writer.closing and now <= self.deadline:
             self.writer.submit(name, data, stamp)
         # Evaluate after buffering so the triggering message appears exactly once.
@@ -84,6 +86,11 @@ class Recorder(Node):
             self.asserted = value
             if rising:
                 self._auto(f'estop {name}', now)
+
+        # A triggering message larger than history still gets a chance in the
+        # bounded live queue. If it cannot fit, count the loss explicitly.
+        if not buffered and previous is None and self.writer is not None:
+            self.writer.submit(name, data, stamp)
 
     def _auto(self, reason, now):
         if not self.writer and now >= self.ready_at:
@@ -154,7 +161,10 @@ class Recorder(Node):
                 warn |= writer.network['status'] != 'ok'
                 self.last += f", netdoctor={writer.network['status']}"
             log = self.get_logger()
-            (log.warning if warn else log.info)(self.last)
+            if warn:
+                log.warning(self.last)
+            else:
+                log.info(self.last)
 
     def status(self, request, response):
         self.tick()

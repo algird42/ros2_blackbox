@@ -2,7 +2,7 @@ from setuptools import setup
 
 name = 'ros2_blackbox'
 setup(
-    name=name, version='0.9.0', packages=[name],
+    name=name, version='1.0.0', packages=[name],
     package_data={name: ['profiles/*.yaml']},
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + name]),
