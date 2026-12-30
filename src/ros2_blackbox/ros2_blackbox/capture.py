@@ -1,0 +1,64 @@
+"""One worker owns the entire lifetime of a rosbag writer."""
+
+import json
+from queue import SimpleQueue
+from threading import Lock, Thread
+
+import rosbag2_py as bag
+
+
+class Capture:
+    def __init__(self, path, types, snapshot, limit, reason, stamp):
+        self.path = path
+        self.reason = reason
+        self.stamp = stamp
+        self.limit = limit
+        self.pending = self.dropped = self.written = 0
+        self.error = None
+        self.closing = False
+        self._queue = SimpleQueue()
+        self._lock = Lock()
+        self.thread = Thread(target=self._run, args=(types, snapshot), name='mcap')
+        self.thread.start()
+
+    def submit(self, topic, data, stamp):
+        # Only the ROS executor submits messages and requests a close.
+        with self._lock:
+            if self.closing or self.pending + len(data) > self.limit:
+                self.dropped += 1
+                return
+            self.pending += len(data)
+        self._queue.put((topic, data, stamp))
+
+    def close(self):
+        if not self.closing:
+            self.closing = True
+            self._queue.put(None)
+
+    def _run(self, types, snapshot):
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            writer = bag.SequentialWriter()
+            writer.open(bag.StorageOptions(uri=str(self.path), storage_id='mcap'),
+                        bag.ConverterOptions('', ''))
+            try:
+                for index, (name, kind) in enumerate(types.items()):
+                    writer.create_topic(bag.TopicMetadata(
+                        id=index, name=name, type=kind, serialization_format='cdr'))
+                for _, topic, data, stamp in snapshot:
+                    writer.write(topic, data, stamp)
+                    self.written += 1
+                snapshot.clear()
+                while (item := self._queue.get()) is not None:
+                    writer.write(*item)
+                    self.written += 1
+                    with self._lock:
+                        self.pending -= len(item[1])
+            finally:
+                writer.close()
+            metadata = dict(reason=self.reason, trigger_ns=self.stamp,
+                            written=self.written, queue_drops=self.dropped)
+            (self.path / 'incident.json').write_text(json.dumps(metadata, indent=2) + '\n')
+        except Exception as exc:
+            # Report disk and storage plugin failures back on the executor.
+            self.error = f'{type(exc).__name__}: {exc}'

@@ -2,7 +2,7 @@ from setuptools import setup
 
 name = 'ros2_blackbox'
 setup(
-    name=name, version='0.1.0', packages=[name],
+    name=name, version='0.2.0', packages=[name],
     data_files=[
         ('share/ament_index/resource_index/packages', ['resource/' + name]),
         ('share/' + name, ['package.xml']),

@@ -30,9 +30,10 @@ def test_idle_expiry():
 
 def test_incident(tmp_path, monkeypatch):
     now = 0
-    monkeypatch.setattr('ros2_blackbox.command.monotonic', lambda: now)
+    monkeypatch.setattr('ros2_blackbox.recorder.monotonic', lambda: now)
     rclpy.init(args=[])
-    node = Recorder(SimpleNamespace(before=60, after=15, mib=1, output=tmp_path,
+    node = Recorder(SimpleNamespace(before=60, after=15, mib=1, queue_mib=1, reliable=False, cooldown=0,
+                                    timeout=[], rosout=None, estop=None, output=tmp_path,
                                     topics=['/demo:std_msgs/msg/String']))
 
     def send(value):
@@ -50,6 +51,7 @@ def test_incident(tmp_path, monkeypatch):
         now = 77
         send('late')
         node.tick()
+        node.finish()
         assert node.writer is None
         reader = bag.SequentialReader()
         reader.open(bag.StorageOptions(uri=reply.message, storage_id='mcap'),

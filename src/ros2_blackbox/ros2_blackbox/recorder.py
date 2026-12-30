@@ -1,0 +1,139 @@
+from time import monotonic, time_ns
+
+from rcl_interfaces.msg import Log
+from rclpy.node import Node
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
+from rclpy.serialization import deserialize_message
+from rosidl_runtime_py.utilities import get_message
+from std_msgs.msg import Bool
+from std_srvs.srv import Trigger
+
+from .capture import Capture
+from .history import History
+
+
+class Recorder(Node):
+    def __init__(self, args):
+        super().__init__('blackbox_recorder')
+        self.history = History(args.before, args.mib * 1024**2)
+        self.queue_limit = args.queue_mib * 1024**2
+        self.after = args.after
+        self.output = args.output.expanduser().resolve()
+        self.writer = None
+        self.last = 'none'
+        self.cooldown = args.cooldown
+        self.ready_at = 0
+        self.timeouts = dict(args.timeout)
+        self.seen = {}
+        self.rosout = args.rosout
+        self.estop = args.estop
+        self.asserted = False
+        self.types = {}
+        for spec in args.topics:
+            name, _, kind = spec.partition(':')
+            if not name.startswith('/') or not kind or name in self.types:
+                raise ValueError('Expected unique /topic:pkg/msg/Type arguments')
+            self.types[name] = kind
+        if self.rosout:
+            self._include('/rosout', 'rcl_interfaces/msg/Log')
+        if self.estop:
+            self._include(self.estop, 'std_msgs/msg/Bool')
+        if self.timeouts.keys() - self.types.keys():
+            raise ValueError('Timeout topics must be recorded')
+        qos = QoSProfile(depth=100) if args.reliable else qos_profile_sensor_data
+        for name, kind in self.types.items():
+            self.create_subscription(
+                get_message(kind), name, lambda data, n=name: self.receive(n, data),
+                qos, raw=True)
+        self.create_service(Trigger, '/blackbox/trigger', self.trigger)
+        self.create_service(Trigger, '/blackbox/status', self.status)
+        self.create_timer(0.05, self.tick)
+        self.get_logger().info(f'Listening on {list(self.types)}')
+
+    def _include(self, name, kind):
+        if not name.startswith('/') or self.types.setdefault(name, kind) != kind:
+            raise ValueError(f'Expected absolute topic of type {kind} for {name}')
+
+    def receive(self, name, data):
+        now, stamp = monotonic(), time_ns()
+        if name in self.timeouts:
+            self.seen[name] = now
+        if not self.history.add(now, name, data, stamp):
+            self.get_logger().warning('Message exceeds history budget', throttle_duration_sec=5)
+        if self.writer and not self.writer.closing and now <= self.deadline:
+            self.writer.submit(name, data, stamp)
+        # Evaluate after buffering so the triggering message appears exactly once.
+        if self.rosout and name == '/rosout':
+            log = deserialize_message(data, Log)
+            if log.level >= getattr(Log, self.rosout) and log.name != self.get_logger().name:
+                self._auto(f'rosout {log.level} {log.name}', now)
+        if name == self.estop:
+            value = deserialize_message(data, Bool).data
+            rising = value and not self.asserted
+            self.asserted = value
+            if rising:
+                self._auto(f'estop {name}', now)
+
+    def _auto(self, reason, now):
+        if not self.writer and now >= self.ready_at:
+            self._start(reason, now)
+
+    def _start(self, reason, now):
+        self.history.prune(now)
+        stamp = time_ns()
+        path = self.output / f'incident_{stamp}'
+        self.deadline = now + self.after
+        self.writer = Capture(path, self.types, list(self.history.items),
+                              self.queue_limit, reason, stamp)
+        self.get_logger().info(f'Capture requested ({reason}) {path}')
+        return path
+
+    def tick(self):
+        now = monotonic()
+        self.history.prune(now)
+        if self.writer:
+            if now >= self.deadline:
+                self.writer.close()
+            if not self.writer.thread.is_alive():
+                self.finish()
+        for name, seconds in self.timeouts.items():
+            if name in self.seen and now - self.seen[name] >= seconds:
+                del self.seen[name]
+                self._auto(f'timeout {name} {seconds:g}s', now)
+
+    def finish(self):
+        writer = self.writer
+        if not writer:
+            return
+        writer.close()
+        writer.thread.join()
+        self.writer = None
+        self.ready_at = monotonic() + self.cooldown
+        if writer.error:
+            self.last = f'Failed {writer.path} {writer.error}'
+            self.get_logger().error(self.last)
+        else:
+            self.last = (f'Saved {writer.path} ({writer.reason}), '
+                         f'written={writer.written}, queue_drops={writer.dropped}')
+            log = self.get_logger()
+            (log.warning if writer.dropped else log.info)(self.last)
+
+    def status(self, request, response):
+        self.tick()
+        state = 'armed' if monotonic() >= self.ready_at else 'cooldown'
+        if self.writer:
+            state = 'flushing' if self.writer.closing else 'recording'
+            state += f' ({self.writer.reason}), queue_drops={self.writer.dropped}'
+        response.success = True
+        response.message = (f'{state}, {len(self.history.items)} messages, '
+                            f'{self.history.size} bytes, last={self.last}')
+        return response
+
+    def trigger(self, request, response):
+        self.tick()
+        if self.writer:
+            response.message = 'Already recording or flushing'
+            return response
+        response.message = str(self._start('manual', monotonic()))
+        response.success = True
+        return response
