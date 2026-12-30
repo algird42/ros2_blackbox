@@ -15,6 +15,7 @@ HTML, previewed remapped playback and stopped cleanly.
 | Error handling | Alternating successful and degraded recordings could throw an rclpy severity exception. Use separate logging call sites. Test successive recordings with and without drops. |
 | Archive | Tests cover dry run, pinning, age, size, counts, lock contention, changed files and unrecognized entries. Rotation stays off by default. |
 | Configuration and replay | Tests cover profile loading, invalid parameters, CLI precedence, replay windows, remapping and dry runs. Use an isolated test domain for actual playback. |
+| In-place upgrades | Older colcon installations can contain multiple egg-info directories. The CLI reports the loaded module version and the test script compares it to both package manifests. |
 | Compatibility | Rendered 14 saved test incidents from versions 0.2, 0.4, 0.5, 0.6 and 0.7. All reported counts matched. |
 
 ## Load results

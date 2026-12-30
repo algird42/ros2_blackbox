@@ -1,5 +1,4 @@
 from argparse import ArgumentTypeError, BooleanOptionalAction
-from importlib.metadata import version
 from math import isfinite
 from pathlib import Path
 
@@ -9,7 +8,7 @@ from rclpy.node import Node
 from ros2cli.command import CommandExtension
 from std_srvs.srv import Trigger
 
-from . import archive, config, replay
+from . import __version__, archive, config, replay
 from .recorder import Recorder
 
 
@@ -34,7 +33,7 @@ class BlackBox(CommandExtension):
     """Record ROS 2 incidents to MCAP."""
 
     def add_arguments(self, parser, cli_name):
-        parser.add_argument('--version', action='version', version=version('ros2_blackbox'))
+        parser.add_argument('--version', action='version', version=__version__)
         commands = parser.add_subparsers(dest='action', required=True)
         start = commands.add_parser('start')
         profiles = commands.add_parser('profiles', help='List or export robot profiles')

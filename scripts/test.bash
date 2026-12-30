@@ -9,6 +9,7 @@ colcon build --packages-select ros2_blackbox
 source install/local_setup.bash
 version=$(python3 -c 'import xml.etree.ElementTree as ET; print(ET.parse("src/ros2_blackbox/package.xml").findtext("version"))')
 test "$(ros2 blackbox --version)" = "$version"
+test "$(cd src/ros2_blackbox && python3 setup.py --version)" = "$version"
 colcon test --packages-select ros2_blackbox --return-code-on-test-failure || {
     colcon test-result --verbose || true
     exit 1
