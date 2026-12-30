@@ -19,6 +19,7 @@ class Capture:
         self.error = None
         self.diagnostics = diagnostics
         self.network = None
+        self.resources = None
         self.closing = False
         self._queue = SimpleQueue()
         self._lock = Lock()
@@ -34,8 +35,9 @@ class Capture:
             self.pending += len(data)
         self._queue.put((topic, data, stamp))
 
-    def close(self):
+    def close(self, resources=None):
         if not self.closing:
+            self.resources = resources
             self.closing = True
             self._queue.put(None)
 
@@ -77,6 +79,8 @@ class Capture:
                 writer.close()
             metadata = dict(reason=self.reason, trigger_ns=self.stamp,
                             written=self.written, queue_drops=self.dropped)
+            if self.resources is not None:
+                metadata['resources'] = self.resources
             if worker:
                 worker.join()
             if self.network:

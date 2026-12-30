@@ -144,6 +144,64 @@ td:first-child{white-space:nowrap;font:14px monospace}tr.trigger{background:#fff
 """
 
 
+def resource_section(info):
+    if 'resources' not in info:
+        return ''
+    section = '<h2>Host resources</h2>'
+    data = info['resources']
+    if not isinstance(data, dict) or not isinstance(data.get('samples'), list):
+        return section + '<p>Invalid resource data.</p>'
+    samples = [(s['stamp_ns'] - info['trigger_ns'], s) for s in data['samples']
+               if isinstance(s, dict) and type(s.get('stamp_ns')) is int
+               and 0 <= s['stamp_ns'] < 2**64]
+    if not samples:
+        return section + '<p>No samples in this window.</p>'
+    limits = data.get('limits', {})
+    offsets = [0] + [t for t, _ in samples]
+    left, right = min(offsets), max(offsets)
+    if left == right:
+        left, right = -SECOND, SECOND
+
+    def x(t):
+        return 5 + 890 * (t - left) / (right - left)
+
+    section += ('Usage from 0 to 100%. Red marks the trigger. '
+                'Dashed lines show configured thresholds.')
+    for key, title in [('cpu', 'CPU'), ('ram', 'RAM'), ('disk', 'Recording filesystem')]:
+        points = [(t, s[key]) for t, s in samples
+                  if type(s.get(key)) in (float, int) and 0 <= s[key] <= 100]
+        if not points:
+            section += f'<section>{title} unavailable</section>'
+            continue
+        peak = max(v for _, v in points)
+        section += f'<section><b>{title}</b> · peak {peak:g}%'
+        if key == 'disk':
+            free = [s['free_bytes'] for _, s in samples
+                    if type(s.get('free_bytes')) is int and 0 <= s['free_bytes'] < 2**64]
+            if free:
+                section += f' · minimum free {min(free)/2**30:.2f} GiB'
+        limit = limits.get(key) if isinstance(limits, dict) else None
+        threshold = ''
+        if type(limit) in (float, int) and 0 < limit <= 100:
+            section += f' · threshold {limit:g}%'
+            threshold = f'<path d="M5 {105-limit}h890" stroke="#985a10" stroke-dasharray="6 4"/>'
+        section += (f'<svg viewBox="0 0 900 110" role="img" aria-label="{title} usage">'
+                    f'{threshold}<path d="M{x(0):.2f} 5v100" stroke="#d14523" stroke-width="2"/>')
+        dots, line = [], []
+        previous = None
+        for t, value in points:
+            px, py = x(t), 105 - value
+            op = 'L' if previous is not None and 0 <= t-previous < 1.8*SECOND else 'M'
+            line.append(f'{op}{px:.2f} {py:.2f}')
+            dots.append(f'<circle cx="{px:.2f}" cy="{py:.2f}" r="3">'
+                        f'<title>{t/SECOND:+.2f} s · {value:g}%</title></circle>')
+            previous = t
+        section += (f'<path d="{" ".join(line)}" fill="none" stroke="#008578" stroke-width="2"/>'
+                    f'{"".join(dots)}</svg><footer><span>{left/SECOND:+.2f} s</span>'
+                    f'<span>{right/SECOND:+.2f} s</span></footer></section>')
+    return section
+
+
 def network_section(info):
     if 'netdoctor' not in info:
         return ''
@@ -195,6 +253,7 @@ def render(path):
     <h1>{escape(info['reason'])}</h1>{utc(info['trigger_ns'])}
     <p>{total:,} messages · {len(activity.bins)} active topics ·
     <strong>{info['queue_drops']:,} live queue drops</strong></p>{warning}</header>
+    {resource_section(info)}
     {network_section(info)}
     <h2>Topic activity</h2>Messages per {activity.width/SECOND:g} s bin.
     Each chart uses its own peak. <strong>Red marks the trigger.</strong>

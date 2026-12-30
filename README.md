@@ -34,7 +34,37 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## Network Doctor integration in 0.4.0
+## Host resource monitoring in 0.5.0
+
+The recorder samples host CPU, RAM and disk space approximately once per
+second on a background thread. Use `ros2 blackbox status` for current readings.
+The first CPU value is unavailable until there is a baseline. Missing readings
+appear as `n/a`, and status marks readings older than three seconds as stale.
+
+- CPU measures utilization across all logical CPUs. RAM is the percentage
+  of physical memory in use as reported by psutil.
+- Disk measures space used on the filesystem containing the output directory,
+  plus free GiB available to the user. Before the directory exists, Black Box
+  checks its nearest existing parent. This metric does not measure I/O speed.
+- Every incident includes samples and limits in `incident.json` under
+  `resources`. The HTML report plots percentages, peak usage, configured
+  thresholds and minimum free space. Each side of the trigger retains at most
+  the latest 3,600 samples within the selected recording window.
+
+Automatic resource triggers are off by default. Enable any combination:
+
+```bash
+ros2 blackbox start /demo:std_msgs/msg/String --cpu 95 --ram 90 --disk 90
+```
+
+Each option accepts a percentage greater than zero and at most 100. A first
+reading at or above the limit triggers immediately. A subsequent reading below
+the limit rearms that rule. Missing data does not rearm it. Crossings during
+another capture, flushing or cooldown are suppressed. Simultaneous crossings
+share one incident. Choose a disk threshold that leaves enough space to write
+the bag. No recordings are deleted automatically.
+
+## Network Doctor integration
 
 With [ROS 2 Network Doctor](https://github.com/algird42/ros2_netdoctor)
 1.0.0 built in a separate workspace, source both overlays in the recorder

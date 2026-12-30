@@ -1,3 +1,4 @@
+from collections import deque
 from time import monotonic, time_ns
 
 from rcl_interfaces.msg import Log
@@ -10,6 +11,7 @@ from std_srvs.srv import Trigger
 
 from .capture import Capture
 from .history import History
+from .resources import MAX_SAMPLES, METRICS, Monitor
 
 
 class Recorder(Node):
@@ -49,7 +51,13 @@ class Recorder(Node):
         self.create_service(Trigger, '/blackbox/trigger', self.trigger)
         self.create_service(Trigger, '/blackbox/status', self.status)
         self.create_timer(0.05, self.tick)
+        limits = {k: getattr(args, k) for k in METRICS if getattr(args, k, None) is not None}
+        self.monitor = Monitor(self.output, limits)
         self.get_logger().info(f'Listening on {list(self.types)}')
+
+    def destroy_node(self):
+        self.monitor.close()
+        return super().destroy_node()
 
     def _include(self, name, kind):
         if not name.startswith('/') or self.types.setdefault(name, kind) != kind:
@@ -84,17 +92,37 @@ class Recorder(Node):
         stamp = time_ns()
         path = self.output / f'incident_{stamp}'
         self.deadline = now + self.after
+        self.samples = [s for t, s in self.monitor.history if now - t <= self.history.seconds]
+        self.live_samples = deque(maxlen=MAX_SAMPLES)
         self.writer = Capture(path, self.types, list(self.history.items),
                               self.queue_limit, reason, stamp, self.netdoctor)
         self.get_logger().info(f'Capture requested ({reason}) {path}')
         return path
 
+    def _sample(self, now):
+        while self.monitor.pending:
+            stamp, sample = self.monitor.pending.popleft()
+            self.monitor.history.append((stamp, sample))
+            if self.writer and not self.writer.closing and stamp <= self.deadline:
+                self.live_samples.append(sample)
+            reason = self.monitor.crossings(sample)
+            if reason and not self.writer and now >= self.ready_at:
+                self._start(reason, now)
+                if not self.samples:
+                    self.samples.append(sample)
+
+    def _close_capture(self):
+        if not self.writer.closing:
+            self.writer.close(dict(limits=self.monitor.limits,
+                                   samples=self.samples + list(self.live_samples)))
+
     def tick(self):
         now = monotonic()
         self.history.prune(now)
+        self._sample(now)
         if self.writer:
             if now >= self.deadline:
-                self.writer.close()
+                self._close_capture()
             if not self.writer.thread.is_alive():
                 self.finish()
         for name, seconds in self.timeouts.items():
@@ -106,7 +134,7 @@ class Recorder(Node):
         writer = self.writer
         if not writer:
             return
-        writer.close()
+        self._close_capture()
         writer.thread.join()
         self.writer = None
         self.ready_at = monotonic() + self.cooldown
@@ -131,7 +159,7 @@ class Recorder(Node):
             state += f' ({self.writer.reason}), queue_drops={self.writer.dropped}'
         response.success = True
         response.message = (f'{state}, {len(self.history.items)} messages, '
-                            f'{self.history.size} bytes, last={self.last}')
+                            f'{self.history.size} bytes, {self.monitor.status(monotonic())}, last={self.last}')
         return response
 
     def trigger(self, request, response):

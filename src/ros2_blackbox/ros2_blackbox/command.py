@@ -10,6 +10,13 @@ from std_srvs.srv import Trigger
 from .recorder import Recorder
 
 
+def percentage(value):
+    number = float(value)
+    if not 0 < number <= 100:
+        raise ArgumentTypeError('Expected a percentage above 0 and at most 100')
+    return number
+
+
 def timeout_spec(value):
     name, sep, duration = value.partition('=')
     if not sep or not name.startswith('/'):
@@ -30,6 +37,9 @@ class BlackBox(CommandExtension):
         start.add_argument('--before', type=int, default=60)
         start.add_argument('--after', type=int, default=15)
         start.add_argument('--mib', type=int, default=128)
+        for metric in ('cpu', 'ram', 'disk'):
+            start.add_argument('--' + metric, type=percentage, metavar='PERCENT',
+                               help=f'Trigger when {metric.upper()} usage reaches this percentage')
         start.add_argument('--netdoctor', action='store_true',
                            help='Include a local Network Doctor snapshot at each trigger')
         start.add_argument('--reliable', action='store_true', help='Require reliable publishers')
