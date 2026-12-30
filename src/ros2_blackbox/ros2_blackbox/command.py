@@ -30,6 +30,8 @@ class BlackBox(CommandExtension):
         start.add_argument('--before', type=int, default=60)
         start.add_argument('--after', type=int, default=15)
         start.add_argument('--mib', type=int, default=128)
+        start.add_argument('--netdoctor', action='store_true',
+                           help='Include a local Network Doctor snapshot at each trigger')
         start.add_argument('--reliable', action='store_true', help='Require reliable publishers')
         start.add_argument('--queue-mib', type=int, default=64, help='Pending live payload budget')
         start.add_argument('--timeout', action='append', default=[], type=timeout_spec,

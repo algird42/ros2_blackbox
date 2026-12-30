@@ -6,15 +6,19 @@ from threading import Lock, Thread
 
 import rosbag2_py as bag
 
+from . import netdoctor
+
 
 class Capture:
-    def __init__(self, path, types, snapshot, limit, reason, stamp):
+    def __init__(self, path, types, snapshot, limit, reason, stamp, diagnostics=False):
         self.path = path
         self.reason = reason
         self.stamp = stamp
         self.limit = limit
         self.pending = self.dropped = self.written = 0
         self.error = None
+        self.diagnostics = diagnostics
+        self.network = None
         self.closing = False
         self._queue = SimpleQueue()
         self._lock = Lock()
@@ -35,9 +39,24 @@ class Capture:
             self.closing = True
             self._queue.put(None)
 
+    def _diagnose(self):
+        try:
+            self.network = netdoctor.collect()
+        except Exception:
+            # A broken optional extension must never discard an incident.
+            self.network = {'status': 'unavailable'}
+
     def _run(self, types, snapshot):
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
+            worker = None
+            if self.diagnostics:
+                try:
+                    worker = Thread(target=self._diagnose, name='netdoctor')
+                    worker.start()
+                except RuntimeError:
+                    worker = None
+                    self.network = {'status': 'unavailable'}
             writer = bag.SequentialWriter()
             writer.open(bag.StorageOptions(uri=str(self.path), storage_id='mcap'),
                         bag.ConverterOptions('', ''))
@@ -58,6 +77,10 @@ class Capture:
                 writer.close()
             metadata = dict(reason=self.reason, trigger_ns=self.stamp,
                             written=self.written, queue_drops=self.dropped)
+            if worker:
+                worker.join()
+            if self.network:
+                metadata['netdoctor'] = self.network
             (self.path / 'incident.json').write_text(json.dumps(metadata, indent=2) + '\n')
         except Exception as exc:
             # Report disk and storage plugin failures back on the executor.

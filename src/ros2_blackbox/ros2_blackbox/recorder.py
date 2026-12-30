@@ -18,6 +18,7 @@ class Recorder(Node):
         self.history = History(args.before, args.mib * 1024**2)
         self.queue_limit = args.queue_mib * 1024**2
         self.after = args.after
+        self.netdoctor = getattr(args, 'netdoctor', False)
         self.output = args.output.expanduser().resolve()
         self.writer = None
         self.last = 'none'
@@ -84,7 +85,7 @@ class Recorder(Node):
         path = self.output / f'incident_{stamp}'
         self.deadline = now + self.after
         self.writer = Capture(path, self.types, list(self.history.items),
-                              self.queue_limit, reason, stamp)
+                              self.queue_limit, reason, stamp, self.netdoctor)
         self.get_logger().info(f'Capture requested ({reason}) {path}')
         return path
 
@@ -115,8 +116,12 @@ class Recorder(Node):
         else:
             self.last = (f'Saved {writer.path} ({writer.reason}), '
                          f'written={writer.written}, queue_drops={writer.dropped}')
+            warn = bool(writer.dropped)
+            if writer.network:
+                warn |= writer.network['status'] != 'ok'
+                self.last += f", netdoctor={writer.network['status']}"
             log = self.get_logger()
-            (log.warning if writer.dropped else log.info)(self.last)
+            (log.warning if warn else log.info)(self.last)
 
     def status(self, request, response):
         self.tick()

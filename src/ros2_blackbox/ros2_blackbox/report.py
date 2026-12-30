@@ -9,6 +9,8 @@ import rosbag2_py as bag
 from rcl_interfaces.msg import Log
 from rclpy.serialization import deserialize_message
 
+from .netdoctor import validate
+
 SECOND = 10**9
 LEVELS = {30: 'WARN', 40: 'ERROR', 50: 'FATAL'}
 
@@ -142,6 +144,37 @@ td:first-child{white-space:nowrap;font:14px monospace}tr.trigger{background:#fff
 """
 
 
+def network_section(info):
+    if 'netdoctor' not in info:
+        return ''
+    section = '<h2>Network Doctor</h2>'
+    result = info['netdoctor']
+    if not isinstance(result, dict) or result.get('status') != 'ok':
+        status = result.get('status') if isinstance(result, dict) else None
+        return section + f'<p>Local diagnostics unavailable ({escape(str(status))}).</p>'
+    data = result.get('snapshot')
+    try:
+        validate(data)
+    except ValueError:
+        return section + '<p>Invalid network snapshot.</p>'
+    links = data.get('interfaces_up')
+    active = 'unknown' if links is None else (', '.join(links) or 'none')
+    started = result.get('started_ns')
+    timing = ''
+    if type(started) is int and 0 <= started < 2**64:
+        offset = (started - info['trigger_ns']) / SECOND
+        timing = f' · started {offset:+.3f} s from trigger'
+    rows = ''.join(
+        f"<tr><td>{escape(f['level'])}</td><td>{escape(f['code'])}</td>"
+        f"<td>{escape(f['message'])}</td></tr>" for f in data['findings'])
+    findings = ('<table><thead><tr><th>Level</th><th>Code</th><th>Finding</th></tr>'
+                f'</thead><tbody>{rows}</tbody></table>' if rows else '<p>No local findings.</p>')
+    return (section + f'<section>Local snapshot{timing}<br>'
+            f"RMW <b>{escape(data['rmw'])}</b> · domain {escape(data['domain_id'])}"
+            f" · discovery {escape(data['discovery_range'])}<br>"
+            f'Interfaces up: {escape(active)}</section>' + findings)
+
+
 def render(path):
     info = metadata(path)
     activity, events, skipped = analyze(path, info)
@@ -162,6 +195,7 @@ def render(path):
     <h1>{escape(info['reason'])}</h1>{utc(info['trigger_ns'])}
     <p>{total:,} messages · {len(activity.bins)} active topics ·
     <strong>{info['queue_drops']:,} live queue drops</strong></p>{warning}</header>
+    {network_section(info)}
     <h2>Topic activity</h2>Messages per {activity.width/SECOND:g} s bin.
     Each chart uses its own peak. <strong>Red marks the trigger.</strong>
     {charts or '<p>No recorded messages.</p>'}

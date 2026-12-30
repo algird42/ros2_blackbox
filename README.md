@@ -34,7 +34,40 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## Offline reports in 0.3.0
+## Network Doctor integration in 0.4.0
+
+With [ROS 2 Network Doctor](https://github.com/algird42/ros2_netdoctor)
+1.0.0 built in a separate workspace, source both overlays in the recorder
+terminal. From the Black Box root, replace the example path below.
+
+```bash
+source /opt/ros/jazzy/setup.bash
+source /path/to/ros2_netdoctor/install/local_setup.bash
+source install/local_setup.bash
+ros2 netdoctor local --json
+ros2 blackbox start /demo:std_msgs/msg/String --timeout /demo=2 --netdoctor
+```
+
+Publish the demo messages from the quick start and let the publisher stop.
+After two seconds of silence the recorder starts an incident. Manual and
+automatic triggers both launch one local check per incident. Run
+`ros2 blackbox report <incident-directory>` after the recorder logs `Saved`.
+
+- The optional flag runs `ros2 netdoctor local --json` alongside MCAP writing.
+  It performs no peer probes. The snapshot describes the recorder host shortly
+  after the trigger. It cannot establish the cause of a network outage.
+- Black Box saves the result under `netdoctor` in `incident.json`. The HTML
+  report includes the check start offset, middleware, domain, discovery range,
+  active interface names and findings. Offline analysis needs no Network Doctor
+  installation. Address display is disabled. Review network details before sharing.
+- The status `netdoctor=ok` means a valid snapshot was received, including
+  snapshots with FAIL findings. Other states are `unavailable`, `timeout` and
+  `invalid response`. The subprocess timeout is eight seconds. Finalization waits
+  for the check, but a failed check does not invalidate the bag.
+- Omit the flag to keep network diagnostics off. Existing incidents without
+  diagnostic metadata still render normally.
+
+## Offline reports
 
 List finished recordings, then pass one incident directory to the report command.
 Both commands run without a ROS daemon or an active recorder. Source the workspace
