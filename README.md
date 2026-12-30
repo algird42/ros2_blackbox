@@ -34,7 +34,49 @@ The trigger prints the incident directory. Wait for the recorder to log
 Use `--output PATH` to change the default directory `~/.ros/blackbox`.
 Keep recordings private if topics carry sensitive data.
 
-## Host resource monitoring in 0.5.0
+## Archive management and rotation in 0.6.0
+
+Automatic deletion is **off by default**. Preview a policy before enabling it.
+Archive commands work offline. Use `--root PATH` after the operation name for
+a custom archive. The default is `~/.ros/blackbox`.
+
+```bash
+ros2 blackbox archive list
+ros2 blackbox archive pin incident_1798649982918730436
+ros2 blackbox archive prune --keep-last 50 --max-mib 10240 --max-days 30
+```
+
+Replace the example name with one from the list. Use `archive unpin NAME` to
+remove protection. A pin is an empty `.blackbox-pin` file inside the incident.
+The preview prints candidate names and logical file sizes. Adding `--apply`
+to the prune command recalculates the selection and permanently deletes it,
+including the default HTML report. The selection can change between runs.
+
+To enable automatic rotation after each successful capture, pass one or more
+limits to the recorder. This affects **all eligible incidents in the output
+directory**, including those saved before this session.
+
+```bash
+ros2 blackbox start /demo:std_msgs/msg/String --keep-last 50 --max-mib 10240 --max-days 30
+```
+
+- Limits are positive integers. Age uses trigger time and 24-hour days.
+  The oldest eligible recordings go first until all limits are satisfied.
+  Size includes the MCAP, metadata and default report. It is independent of
+  the in-memory history budget (`--mib`).
+- Pinned incidents and the newest valid incident count toward limits but
+  are always protected. Automatic rotation also protects the just-saved bag.
+  If limits cannot be met, the summary says so. Check `ros2 blackbox status`.
+- Only standard single-MCAP Black Box directories with matching incident
+  metadata are managed. Incomplete directories, links, multi-file bags and
+  directories with extra files (including custom report names) are skipped
+  and excluded from totals. Check skipped names with `archive list`.
+- Rotation runs after writing, so reserve space for the next capture. A busy
+  archive or cleanup error leaves the new recording intact. Archive operations
+  use an advisory directory lock. Pin recordings before external playback
+  or analysis and avoid editing the directory during cleanup.
+
+## Host resource monitoring
 
 The recorder samples host CPU, RAM and disk space approximately once per
 second on a background thread. Use `ros2 blackbox status` for current readings.
@@ -62,7 +104,7 @@ reading at or above the limit triggers immediately. A subsequent reading below
 the limit rearms that rule. Missing data does not rearm it. Crossings during
 another capture, flushing or cooldown are suppressed. Simultaneous crossings
 share one incident. Choose a disk threshold that leaves enough space to write
-the bag. No recordings are deleted automatically.
+the bag. The disk trigger alone never deletes recordings.
 
 ## Network Doctor integration
 
@@ -147,8 +189,8 @@ ros2 blackbox start /scan:sensor_msgs/msg/LaserScan \
 - Only one incident runs at a time. Automatic events during capture,
   flushing and the following cooldown (default 30 seconds) are ignored,
   including edges and timeouts. Manual requests bypass cooldown.
-  Set `--cooldown 0` to disable the pause. Monitor disk usage because
-  recordings are never automatically deleted.
+  Set `--cooldown 0` to disable the pause. Automatic rotation requires separate
+  archive limits.
 
 ## Storage and delivery
 

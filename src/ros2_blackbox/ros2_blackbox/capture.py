@@ -6,12 +6,15 @@ from threading import Lock, Thread
 
 import rosbag2_py as bag
 
-from . import netdoctor
+from . import archive, netdoctor
 
 
 class Capture:
-    def __init__(self, path, types, snapshot, limit, reason, stamp, diagnostics=False):
+    def __init__(self, path, types, snapshot, limit, reason, stamp, diagnostics=False, policy=None):
         self.path = path
+        self.policy = policy
+        self.rotation = None
+        self.rotation_failed = False
         self.reason = reason
         self.stamp = stamp
         self.limit = limit
@@ -85,7 +88,16 @@ class Capture:
                 worker.join()
             if self.network:
                 metadata['netdoctor'] = self.network
-            (self.path / 'incident.json').write_text(json.dumps(metadata, indent=2) + '\n')
+            pending = self.path / '.incident.tmp'
+            pending.write_text(json.dumps(metadata, indent=2) + '\n')
+            pending.replace(self.path / 'incident.json')
+            if self.policy:
+                try:
+                    self.rotation = archive.rotate(self.path.parent, self.policy, apply=True,
+                                                   current=self.path)
+                except Exception as exc:
+                    self.rotation_failed = True
+                    self.rotation = f'failed ({exc})'
         except Exception as exc:
             # Report disk and storage plugin failures back on the executor.
             self.error = f'{type(exc).__name__}: {exc}'

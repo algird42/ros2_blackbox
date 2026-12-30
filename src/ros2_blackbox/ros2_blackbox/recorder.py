@@ -9,6 +9,7 @@ from rosidl_runtime_py.utilities import get_message
 from std_msgs.msg import Bool
 from std_srvs.srv import Trigger
 
+from .archive import Policy
 from .capture import Capture
 from .history import History
 from .resources import MAX_SAMPLES, METRICS, Monitor
@@ -20,6 +21,7 @@ class Recorder(Node):
         self.history = History(args.before, args.mib * 1024**2)
         self.queue_limit = args.queue_mib * 1024**2
         self.after = args.after
+        self.policy = Policy.from_args(args)
         self.netdoctor = getattr(args, 'netdoctor', False)
         self.output = args.output.expanduser().resolve()
         self.writer = None
@@ -95,7 +97,7 @@ class Recorder(Node):
         self.samples = [s for t, s in self.monitor.history if now - t <= self.history.seconds]
         self.live_samples = deque(maxlen=MAX_SAMPLES)
         self.writer = Capture(path, self.types, list(self.history.items),
-                              self.queue_limit, reason, stamp, self.netdoctor)
+                              self.queue_limit, reason, stamp, self.netdoctor, self.policy)
         self.get_logger().info(f'Capture requested ({reason}) {path}')
         return path
 
@@ -145,6 +147,9 @@ class Recorder(Node):
             self.last = (f'Saved {writer.path} ({writer.reason}), '
                          f'written={writer.written}, queue_drops={writer.dropped}')
             warn = bool(writer.dropped)
+            if writer.rotation:
+                self.last += f', rotation={writer.rotation}'
+                warn |= writer.rotation_failed
             if writer.network:
                 warn |= writer.network['status'] != 'ok'
                 self.last += f", netdoctor={writer.network['status']}"

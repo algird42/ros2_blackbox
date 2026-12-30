@@ -7,6 +7,7 @@ from rclpy.node import Node
 from ros2cli.command import CommandExtension
 from std_srvs.srv import Trigger
 
+from . import archive
 from .recorder import Recorder
 
 
@@ -50,6 +51,8 @@ class BlackBox(CommandExtension):
         start.add_argument('--estop', metavar='/topic', help='Trigger on Bool rising edge')
         start.add_argument('--cooldown', type=int, default=30, help='Seconds after capture')
         start.add_argument('--output', type=Path, default=Path.home() / '.ros/blackbox')
+        archive.add_limits(start)
+        archive.add_commands(commands)
         commands.add_parser('status')
         commands.add_parser('trigger')
         listing = commands.add_parser('incidents', help='List completed incidents')
@@ -59,10 +62,12 @@ class BlackBox(CommandExtension):
         report.add_argument('--output', type=Path)
 
     def main(self, *, parser, args):
-        if args.action in ('incidents', 'report'):
+        if args.action in ('incidents', 'report', 'archive'):
             from .report import incidents, report
             try:
-                if args.action == 'incidents':
+                if args.action == 'archive':
+                    archive.run(args)
+                elif args.action == 'incidents':
                     incidents(args.root.expanduser())
                 else:
                     report(args.incident.expanduser(),
